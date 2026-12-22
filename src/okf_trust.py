@@ -281,7 +281,8 @@ def _block(text: str) -> Tuple[str, Any]:
     if end is None:
         return "bad", None
     try:
-        fm = yaml.safe_load("\n".join(lines[1:end]))
+        # The string-timestamp loader, so an impossible date (`2026-13-45`) is text, not a failure.
+        fm = yaml.load("\n".join(lines[1:end]), Loader=_StringTimestampLoader)  # noqa: S506
     except (yaml.YAMLError, ValueError, TypeError, OverflowError):
         return "bad", None
     if fm is None:
