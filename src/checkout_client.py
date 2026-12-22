@@ -27,9 +27,11 @@ filesBelowGold (counts of files below each tier), fileCount (how many files the 
 criteriaVersion (the rules the scan ran under), auditId (the website's own checkout button
 sends the same set; `belowTier` is gone, as Bronze has one price).
 Free: the JSON body built by `build_free_body()` and nothing else: company, submitterName,
-submitterEmail, score, merkleRoot, okf11Result, fileCount and configSha256. No file content, no file names, no
-per-file hashes, no paths. See offer.PURCHASE_EGRESS_FIELDS and offer.FREE_EGRESS_FIELDS,
-which are the customer-facing statements of these same lists.
+submitterEmail, score, merkleRoot, okf11Result, fileCount and configSha256.
+Both, when the scan reports OKF versions: okfVersions (each version checked, met or not) and
+qualifyingFileCount (how many files count toward the certificate). No file content, no file
+names, no per-file hashes, no paths. See offer.PURCHASE_EGRESS_FIELDS, offer.FREE_EGRESS_FIELDS
+and offer.EGRESS_VERSION_FIELDS, which are the customer-facing statements of these same lists.
 """
 from __future__ import annotations
 
@@ -47,6 +49,9 @@ _MERKLE_RE = re.compile(r"^[0-9a-f]{32,128}$", re.IGNORECASE)
 # Same pattern as the site's CONFIG_SHA256_RE (lib/certification-validation.ts).
 _CONFIG_SHA256_RE = re.compile(
     r"^(?:absent:no-config-file|sha256:[0-9a-f]{64}(?:,sha256:[0-9a-f]{64}){0,5})$")
+
+# Same pattern as the site's OKF11_RESULT_RE.
+_OKF11_RESULT_RE = re.compile(r"^(?:[0-3]/3|unchecked)$")
 
 # The site's own floor for a free certificate (app/api/certify-free/route.ts MIN_FILE_COUNT).
 FREE_MIN_FILE_COUNT = 25
@@ -77,10 +82,19 @@ def _count(files_below: Any, tier: str, key: str) -> int:
     return n
 
 
+def _version_fields(okf_versions: Dict[str, Any]) -> Dict[str, Any]:
+    """The scan's per-version report as both routes accept it: version numbers with a met flag,
+    and one count. The report's file names and suggestions stay here."""
+    return {"okfVersions": [{"version": v, "meets": r["meets"]}
+                            for v, r in okf_versions["versions"].items()],
+            "qualifyingFileCount": okf_versions["qualifying"]}
+
+
 def build_body(company: str, submitter_name: str, submitter_email: str,
                requested_tier: str, score: int, merkle_root: str,
                audit_id: str, files_below: Dict[str, int],
-               file_count: int, criteria_version: str) -> Dict[str, Any]:
+               file_count: int, criteria_version: str,
+               okf_versions: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The exact JSON body /api/checkout expects — same keys, same casing, same types as
     the website's own checkout button. Built as its own function so a test can assert what would
     leave the machine WITHOUT anything leaving it."""
@@ -98,10 +112,12 @@ def build_body(company: str, submitter_name: str, submitter_email: str,
         "criteriaVersion": str(criteria_version).strip(),
         "auditId": str(audit_id),
     }
+    if okf_versions is not None:
+        body.update(_version_fields(okf_versions))
     if not isinstance(file_count, int) or isinstance(file_count, bool) or file_count < 0:
         raise CheckoutError("the scan result has no valid file count.")
-    # The 25-file floor (criteria v1.0.0 section 10) is the site's to enforce: /api/checkout
-    # refuses fewer with "A certificate needs at least 25 files in the folder.", which
+    # The 25-file floor (criteria section 10) is the site's to enforce: /api/checkout
+    # refuses fewer (qualifying files, once the scan reports OKF versions), which
     # submit() hands back as a CheckoutError.
     if not _EMAIL_RE.match(body["submitterEmail"]):
         raise CheckoutError("submitter_email is not a valid email address.")
@@ -116,10 +132,12 @@ def build_body(company: str, submitter_name: str, submitter_email: str,
 
 def build_free_body(company: str, submitter_name: str, submitter_email: str,
                     score: int, merkle_root: str, okf11_result: str, file_count: int,
-                    config_sha256: Optional[str] = None) -> Dict[str, Any]:
+                    config_sha256: Optional[str] = None,
+                    okf_versions: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The exact JSON body /api/certify-free expects: company, submitterName, submitterEmail,
-    score, merkleRoot, okf11Result, fileCount and, when known, configSha256. Nothing else: no
-    file name, no file content. Built as its own function so a test can assert what would leave
+    score, merkleRoot, okf11Result, fileCount, configSha256 when known, and okfVersions and
+    qualifyingFileCount when the scan reports OKF versions. Nothing else: no file name, no file
+    content. Built as its own function so a test can assert what would leave
     the machine WITHOUT anything leaving it."""
     body: Dict[str, Any] = {
         "company": _require(company, "company", 200),
@@ -132,13 +150,22 @@ def build_free_body(company: str, submitter_name: str, submitter_email: str,
     }
     if config_sha256:
         body["configSha256"] = str(config_sha256).strip()
+    if okf_versions is not None:
+        body.update(_version_fields(okf_versions))
     if not _EMAIL_RE.match(body["submitterEmail"]):
         raise CheckoutError("submitter_email is not a valid email address.")
     if not 0 <= body["score"] <= 100:
         raise CheckoutError("score must be between 0 and 100.")
     if not _MERKLE_RE.match(body["merkleRoot"]):
         raise CheckoutError("merkleRoot is not a valid hex digest.")
-    if body["okf11Result"] != "3/3":
+    if okf_versions is not None:
+        # A folder can meet v0.3 without passing all three v0.2 rules: the versions met decide,
+        # and the v0.2 count is only recorded.
+        if not _OKF11_RESULT_RE.match(body["okf11Result"]):
+            raise CheckoutError("okf11Result must be N/3 (N from 0 to 3) or unchecked.")
+        if not okf_versions["certificate_eligible"]:
+            raise CheckoutError("this folder does not qualify for a certificate yet.")
+    elif body["okf11Result"] != "3/3":
         raise CheckoutError("okf11Result must be 3/3: all three OKF section 11 rules must pass.")
     if body["fileCount"] < FREE_MIN_FILE_COUNT:
         raise CheckoutError(f"A free certificate needs {FREE_MIN_FILE_COUNT} or more files; "

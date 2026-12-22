@@ -14,9 +14,10 @@ import urllib.request
 import pytest
 
 import offer
-from conftest import call_tool
+from conftest import VERSIONS_ON, call_tool
 
-DOCUMENTED_FIELDS = [f.split()[0] for f in offer.FREE_EGRESS_FIELDS]
+DOCUMENTED = offer.egress_fields(offer.FREE_EGRESS_FIELDS, VERSIONS_ON)
+DOCUMENTED_FIELDS = [f.split()[0] for f in DOCUMENTED]
 REPLY = {"id": "abc123", "status": "pending",
          "message": "Check your email to confirm. The link expires in 72 hours."}
 
@@ -46,8 +47,8 @@ def _args(root, **extra):
     return args
 
 
-def test_the_documented_list_is_the_eight_fields():
-    assert DOCUMENTED_FIELDS == ["company", "submitterName", "submitterEmail", "score",
+def test_the_documented_list_is_exact():
+    assert [f.split()[0] for f in offer.FREE_EGRESS_FIELDS] == ["company", "submitterName", "submitterEmail", "score",
                                  "merkleRoot", "okf11Result", "fileCount", "configSha256"]
 
 
@@ -116,7 +117,8 @@ def test_fewer_than_25_files_is_refused_without_a_request(tmp_path, fake_http):
 def test_a_folder_failing_section_11_is_refused_without_a_request(world, fake_http):
     is_error, payload = call_tool("jidoseal_request_free_certificate",
                                   _args(world["root"], confirm=True))
-    assert is_error and "not OKF Certified" in payload["error"]
+    assert is_error
+    assert ("does not qualify for a certificate yet" if VERSIONS_ON else "not OKF Certified") in payload["error"]
     assert fake_http.requests == []
 
 
@@ -144,7 +146,7 @@ def test_the_offer_for_an_okf_certified_folder_is_free_and_sends_nothing(okf_roo
     assert fake_http.requests == []
     assert payload["price"]["display"] == "Free"
     assert payload["free_certificate"]["eligible"] is True
-    assert payload["free_certificate"]["what_leaves_this_machine"] == offer.FREE_EGRESS_FIELDS
+    assert payload["free_certificate"]["what_leaves_this_machine"] == DOCUMENTED
 
 
 def test_tool_schema_requires_confirm():

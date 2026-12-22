@@ -113,7 +113,7 @@ TOOLS: List[Dict[str, Any]] = [
         "title": "JidoSeal Self-Check (free, local)",
         "description": (
             "Run JidoSeal's free Self-Check over a folder of Markdown documents on THIS "
-            "machine and return its JidoSeal tier under OKF Folder Criteria v1.0.0 — OKF Certified, "
+            "machine and return its JidoSeal tier under the OKF Folder Criteria — OKF Certified, "
             "Bronze, Silver or Gold, tiers defined by JidoSeal — "
             "plus, for every file, which fields are missing for the next tier, and the "
             "corpus's coverage against each tier. Same rubric, and the same tier, coverage and "
@@ -130,6 +130,10 @@ TOOLS: List[Dict[str, Any]] = [
             "Each gap is marked AUTO "
             "(JidoSeal can propose the value) or NEEDS-CLIENT (only the owner can answer it), "
             "so the caller can close them. "
+            "When the engine reports OKF versions, the result also carries `okf_versions` (which of "
+            "OKF v0.2 and v0.3 the folder meets, and suggestions for the rest) and "
+            "`qualifyingFileCount` (files with OKF frontmatter and a `type`; a certificate needs "
+            "25). OKF is by Google; JidoSeal is not affiliated with Google. "
             "Free and unlimited. " + EGRESS_LINE + " "
             "Writes the scan's own records to <root>/.jidoseal/ (manifest.json and an "
             "appended progress.ndjson) and nowhere else. Refuses a folder that contains a "
@@ -203,7 +207,9 @@ TOOLS: List[Dict[str, Any]] = [
             "is charged or issued unless the customer completes it themselves. "
             "This is the one JidoSeal tool that contacts the network, and it sends only: "
             "company, name and email as typed by the customer, the tier, a 0-100 score, the "
-            "corpus's Merkle root and the local scan's id. No "
+            "corpus's Merkle root, three counts of files below each tier, the number of files, the "
+            "criteria version, the local scan's id and, when the scan reports them, each OKF "
+            "version met or not and the number of qualifying files. No "
             "file contents, no file names, no per-file hashes, no paths. The tier, score and "
             "Merkle root are taken from a fresh local scan run here — never from the caller. "
             + offer_mod.PURCHASE_STRIPE_HOP
@@ -238,17 +244,18 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "jidoseal_request_free_certificate",
         "title": "Request the free OKF Certified certificate (emails a confirmation link)",
         "description": (
-            "Ask jidoseal.com for the FREE OKF Certified certificate for this corpus: every file "
-            "passes the three OKF v0.2 §11 conformance rules, and the folder has 25 or more "
-            "files. Call it only with the customer's explicit go-ahead, and set `confirm` to "
+            "Ask jidoseal.com for the FREE OKF Certified certificate for this corpus. The folder "
+            "must meet the OKF conformance rules jidoseal_scan checks, with 25 or more files that "
+            "have OKF frontmatter. Call it only with the customer's explicit go-ahead, and set `confirm` to "
             "true only then: without `confirm: true` it sends nothing and returns an error. "
             "jidoseal.com answers by emailing the customer a confirmation link (it expires in "
             "72 hours); the certificate is issued when they open it. Nothing is charged. "
             "There is one free certificate per email address, per folder and per company "
             "domain. This tool contacts the network, and it sends only: company, name and "
             "email as typed by the customer, a 0-100 score, the corpus's Merkle root, the "
-            "text 3/3, the number of files and one digest of the folder's config file (or "
-            "the text absent:no-config-file). No file contents, no file names, no per-file "
+            "OKF v0.2 rule count (such as 3/3), the number of files, one digest of the folder's "
+            "config file (or the text absent:no-config-file) and, when the scan reports them, each "
+            "OKF version met or not and the number of qualifying files. No file contents, no file names, no per-file "
             "hashes, no paths. The score, Merkle root and file count are taken from a fresh "
             "local scan run here — never from the caller."
         ),
@@ -289,7 +296,8 @@ TOOLS: List[Dict[str, Any]] = [
             "deprecated; unverified when there is no `verified` entry, when the content "
             "changed (`generated.at`) after its latest verification, or when `status` is "
             "draft. Also says whether each file meets OKF v0.2 conformance (parseable "
-            "frontmatter with a non-empty `type`), returns the trust tier of OKF v0.2 §5.3 (unverified / "
+            "frontmatter with a non-empty `type`) and whether it meets OKF v0.2 and v0.3 "
+            "(`okf_versions`), returns the trust tier of OKF v0.2 §5.3 (unverified / "
             "machine-confirmed / human-reviewed) and which text of OKF v0.2 the timestamps "
             "follow: OKF v0.2 changed on 2026-08-21 (bare dates became datetimes with a UTC "
             "offset) without a version bump, and both forms are accepted. Give a file for "
@@ -438,7 +446,7 @@ def tool_jidoseal_start_checkout(args: Dict[str, Any]) -> Dict[str, Any]:
         raise ToolError(
             "Nothing was sent. jidoseal_start_checkout starts a purchase, so it runs only with "
             "`confirm: true`, set after the customer has explicitly said to go ahead. A "
-            "purchase would send: " + ", ".join(offer_mod.PURCHASE_EGRESS_FIELDS) + "."
+            "purchase would send: " + ", ".join(offer_mod.egress_fields(offer_mod.PURCHASE_EGRESS_FIELDS)) + "."
         )
 
     # Imported HERE, and only here: the network-capable module must not be on the scan path's
@@ -449,6 +457,9 @@ def tool_jidoseal_start_checkout(args: Dict[str, Any]) -> Dict[str, Any]:
     result = scan_result.build_scan_result(
         root, include_machine=bool(args.get("include_machine", False)))
     tier = result["corpus"]["tier"]
+    not_yet = offer_mod.not_eligible_note(result)
+    if not_yet:
+        raise ToolError(f"{not_yet} Nothing was sent.")
     if tier == "okf-certified":
         raise ToolError(
             "This corpus is OKF Certified, which is free, so there is no checkout to start. "
@@ -474,6 +485,7 @@ def tool_jidoseal_start_checkout(args: Dict[str, Any]) -> Dict[str, Any]:
             files_below=result["filesBelow"],
             file_count=result["corpus"]["file_count"],
             criteria_version=result["corpus"]["criteria_version"],
+            okf_versions=result.get("okf_versions"),
         )
         out = checkout_client.submit(offer_mod.site_url(), body)
     except checkout_client.CheckoutError as e:
@@ -515,7 +527,7 @@ def tool_jidoseal_request_free_certificate(args: Dict[str, Any]) -> Dict[str, An
             "Nothing was sent. jidoseal_request_free_certificate asks jidoseal.com for a "
             "certificate, so it runs only with `confirm: true`, set after the customer has "
             "explicitly said to go ahead. The request would send: "
-            + ", ".join(offer_mod.FREE_EGRESS_FIELDS) + "."
+            + ", ".join(offer_mod.egress_fields(offer_mod.FREE_EGRESS_FIELDS)) + "."
         )
 
     import checkout_client  # HERE, and only here (and in start_checkout): see this file's header.
@@ -523,13 +535,20 @@ def tool_jidoseal_request_free_certificate(args: Dict[str, Any]) -> Dict[str, An
     root = _root_arg(args)
     result = scan_result.build_scan_result(
         root, include_machine=bool(args.get("include_machine", False)))
-    if result["okf11Result"] != "3/3" or result["corpus"]["tier"] == "none":
+    report = result.get("okf_versions")
+    not_yet = offer_mod.not_eligible_note(result)
+    if not_yet:
+        short = report["qualifying"] < offer_mod.FREE_MIN_FILES
+        raise ToolError(
+            not_yet + (f" A certificate needs {offer_mod.FREE_MIN_FILES} or more files with OKF "
+                       "frontmatter." if short else "") + " Nothing was sent.")
+    if (report is None and result["okf11Result"] != "3/3") or result["corpus"]["tier"] == "none":
         raise ToolError(
             "This corpus is not OKF Certified yet: every file must pass the three OKF v0.2 §11 "
             "conformance rules. Run jidoseal_scan, close what it lists (free, on this machine), "
             "and try again. Nothing was sent."
         )
-    if result["corpus"]["file_count"] < offer_mod.FREE_MIN_FILES:
+    if report is None and result["corpus"]["file_count"] < offer_mod.FREE_MIN_FILES:
         raise ToolError(
             f"A free certificate needs {offer_mod.FREE_MIN_FILES} or more files; this folder "
             f"has {result['corpus']['file_count']}. Nothing was sent."
@@ -544,6 +563,7 @@ def tool_jidoseal_request_free_certificate(args: Dict[str, Any]) -> Dict[str, An
             okf11_result=result["okf11Result"],
             file_count=result["corpus"]["file_count"],
             config_sha256=result["scan"]["config_hash"],
+            okf_versions=report,
         )
         out = checkout_client.submit_free(offer_mod.site_url(), body)
     except checkout_client.CheckoutError as e:
@@ -605,12 +625,18 @@ def tool_jidoseal_trust(args: Dict[str, Any]) -> Dict[str, Any]:
         "summary": {"files": len(files), **count,
                     "okf_conformant": all(f["okf_conformant"] for f in files) if files else None,
                     "files_not_conformant": sum(not f["okf_conformant"] for f in files),
+                    # Per version, over these files only: index.md, log.md and the 25-file floor
+                    # are judged by jidoseal_scan.
+                    "files_not_meeting": {
+                        v: sum(f["okf_versions"][v] == okf_trust.FAILS for f in files)
+                        for v in ("0.2", "0.3")},
                     "which_0_2": okf_trust.which_text(
                         s["fits"] for f in files for s in f["timestamps"])},
-        "not_checked": "index.md and log.md (OKF v0.2 reserved files), and hidden files",
+        "not_checked": "index.md and log.md (OKF reserved files; jidoseal_scan checks them), and "
+                       "hidden files",
         "files": [f for f in files if f["verdict"] != "ok"][:TRUST_MAX_FILES]
                  + [{"path": f["path"], "verdict": "ok", "trust_tier": f["trust_tier"],
-                     "okf_conformant": f["okf_conformant"]}
+                     "okf_conformant": f["okf_conformant"], "okf_versions": f["okf_versions"]}
                     for f in files if f["verdict"] == "ok"][:TRUST_MAX_FILES],
         "spec_texts": okf_trust.SPEC_TEXTS,
     }
@@ -689,8 +715,8 @@ def handle_message(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": SERVER_NAME, "title": "JidoSeal", "version": SERVER_VERSION},
             "instructions": (
-                "JidoSeal checks a Markdown knowledge base against OKF v0.2 and the OKF Folder "
-                "Criteria v1.0.0 tiers: OKF Certified (free), Bronze, Silver and Gold. Bronze and "
+                "JidoSeal checks a Markdown knowledge base against OKF and the OKF Folder "
+                "Criteria tiers: OKF Certified (free), Bronze, Silver and Gold. Bronze and "
                 "Silver fields help evidence documented-information practice described in ISO "
                 "9001 clause 7.5 and do not show conformity with ISO 9001 or ISO 30401; Gold is "
                 "not ISO/IEC 42001 certification; a JidoSeal certificate is not an ISO "

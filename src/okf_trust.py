@@ -17,6 +17,8 @@ For one concept document, per OKF v0.2 §5:
 and one verdict an agent can act on before it relies on the document: "stale", "unverified"
 or "ok", with the reasons.
 
+It also says, per file, whether the document meets OKF v0.2 and OKF v0.3 (`okf_versions_of`).
+
 "WHICH 0.2?"
 ------------
 OKF v0.2 changed on 2026-08-21 without a version bump (GoogleCloudPlatform/open-knowledge-format
@@ -262,6 +264,43 @@ def trust(fm: Optional[Dict[str, Any]], problem: Optional[str] = None,
     }
 
 
+# --- OKF versions ------------------------------------------------------------------------------
+MEETS, FAILS, NOT_A_CONCEPT = "meets", "does not meet", "not a concept file"
+
+
+def _block(text: str) -> Tuple[str, Any]:
+    """("none" | "ok" | "bad", mapping) for a file's frontmatter, read strictly: a first line of
+    exactly `---` opens a block, the next such line closes it, and an opened block that never
+    closes, is not valid YAML or is not a mapping is "bad". `parse_frontmatter` above calls an
+    unclosed block "no block", which v0.3 treats differently."""
+    lines = (text[1:] if text.startswith("\ufeff") else text).split("\n")
+    # An opening fence has no leading space; a closing one is the next line that is bare `---`.
+    if not lines[0].startswith("---") or lines[0].rstrip() != "---":
+        return "none", None
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), None)
+    if end is None:
+        return "bad", None
+    try:
+        fm = yaml.safe_load("\n".join(lines[1:end]))
+    except (yaml.YAMLError, ValueError, TypeError, OverflowError):
+        return "bad", None
+    if fm is None:
+        return "ok", {}
+    return ("ok", fm) if isinstance(fm, dict) else ("bad", None)
+
+
+def okf_versions_of(text: str) -> Dict[str, str]:
+    """One concept file against section 11 of each OKF version. v0.2: every file needs frontmatter
+    that parses, with a non-empty `type`. v0.3: a file with no frontmatter, or none with a `type`,
+    is not a concept and breaks nothing, but a block that is there has to parse."""
+    state, fm = _block(text)
+    value = fm.get("type") if state == "ok" else None
+    has_type = bool(value.strip() if isinstance(value, str) else
+                    value if isinstance(value, (list, dict)) else value is not None)
+    return {"0.2": MEETS if has_type else FAILS,
+            "0.3": FAILS if state == "bad" else MEETS if has_type else NOT_A_CONCEPT}
+
+
 def trust_of_text(text: str, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     fm, problem, _ = parse_frontmatter(text)
-    return trust(fm, problem, now)
+    return {**trust(fm, problem, now), "okf_versions": okf_versions_of(text)}

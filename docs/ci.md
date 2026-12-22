@@ -2,8 +2,8 @@
 
 `jidoseal --root <dir>` always exits 0 — it reports, it does not judge. To fail a build when any
 file is below a tier, read the manifest it writes. This workflow fails when any file is below
-Bronze; change `WANT` to `okf-certified`, `silver` or `gold` as needed. Engine 0.2.0 grades
-against OKF Folder Criteria v1.0.0 by default and writes each file's v1.0.0 tier under the key
+Bronze; change `WANT` to `okf-certified`, `silver` or `gold` as needed. Engine 0.3.0 grades
+against OKF Folder Criteria v1.1.0 by default and writes each file's tier under the key
 `grade`. (Under `--criteria 0.9.2` the output is the old one: the key is `tier`, with the old
 names.)
 
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install "jidoseal>=0.2.0"
+      - run: pip install "jidoseal>=0.3.0"
       - run: jidoseal --root docs/          # the folder of markdown to check
       - name: fail below the wanted tier
         env: { WANT: bronze }

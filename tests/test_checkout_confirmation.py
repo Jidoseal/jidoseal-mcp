@@ -1,6 +1,6 @@
 """
 `jidoseal_start_checkout` sends a request only with `confirm: true`, and then sends exactly the
-twelve documented fields — nothing about the files.
+documented fields — nothing about the files.
 
 HTTP is mocked: `urllib.request.urlopen` is replaced, so no test here reaches jidoseal.com.
 """
@@ -14,9 +14,10 @@ import urllib.request
 import pytest
 
 import offer
-from conftest import call_tool
+from conftest import VERSIONS_ON, call_tool
 
-DOCUMENTED_FIELDS = [f.split()[0] for f in offer.PURCHASE_EGRESS_FIELDS]
+DOCUMENTED = offer.egress_fields(offer.PURCHASE_EGRESS_FIELDS, VERSIONS_ON)
+DOCUMENTED_FIELDS = [f.split()[0] for f in DOCUMENTED]
 
 
 class FakeHTTP:
@@ -44,8 +45,9 @@ def _args(root, **extra):
     return args
 
 
-def test_the_documented_list_is_the_twelve_fields():
-    assert DOCUMENTED_FIELDS == ["company", "submitterName", "submitterEmail", "requestedTier",
+def test_the_documented_list_is_exact():
+    assert [f.split()[0] for f in offer.EGRESS_VERSION_FIELDS] == ["okfVersions", "qualifyingFileCount"]
+    assert [f.split()[0] for f in offer.PURCHASE_EGRESS_FIELDS] == ["company", "submitterName", "submitterEmail", "requestedTier",
                                  "score", "merkleRoot", "filesBelowBronze", "filesBelowSilver",
                                  "filesBelowGold", "fileCount", "criteriaVersion", "auditId"]
 
@@ -78,8 +80,11 @@ def test_confirm_true_sends_one_post_with_only_the_documented_fields(gold_root, 
     # /api/checkout refuses a body without the three counts; a gold folder has no file below any tier.
     assert (body["filesBelowBronze"], body["filesBelowSilver"], body["filesBelowGold"]) == (0, 0, 0)
     # Since 0.3.2: /api/checkout refuses a body without the scan's file count and criteria version.
-    assert body["fileCount"] == 2
-    assert body["criteriaVersion"] == "1.0.0"
+    assert body["fileCount"] == 26
+    assert body["criteriaVersion"] == ("1.1.0" if VERSIONS_ON else "1.0.0")
+    if VERSIONS_ON:
+        assert body["okfVersions"] == [{"version": "0.2", "meets": True}, {"version": "0.3", "meets": True}]
+        assert body["qualifyingFileCount"] == 26
     assert "belowTier" not in body
     assert payload["checkout_url"] == "https://checkout.stripe.test/c/1"
     assert payload["sent_to_site"] == body
@@ -115,7 +120,8 @@ def test_default_site_is_jidoseal_com(gold_root, fake_http, monkeypatch):
 
 def test_below_bronze_folder_is_refused_without_a_request(world, fake_http):
     is_error, payload = call_tool("jidoseal_start_checkout", _args(world["root"], confirm=True))
-    assert is_error and "not at Bronze" in payload["error"]
+    assert is_error
+    assert ("does not qualify for a certificate yet" if VERSIONS_ON else "not at Bronze") in payload["error"]
     assert fake_http.requests == []
 
 
@@ -161,7 +167,7 @@ def test_the_offer_tool_sends_nothing(gold_root, fake_http):
     is_error, payload = call_tool("jidoseal_certification_offer", {"root": str(gold_root)})
     assert not is_error
     assert fake_http.requests == []
-    assert payload["purchase"]["what_leaves_this_machine"] == offer.PURCHASE_EGRESS_FIELDS
+    assert payload["purchase"]["what_leaves_this_machine"] == DOCUMENTED
 
 
 def test_tool_schema_requires_confirm():

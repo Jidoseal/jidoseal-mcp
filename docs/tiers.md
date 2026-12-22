@@ -1,6 +1,6 @@
-# JidoSeal tier requirements: OKF Folder Criteria v1.0.0
+# JidoSeal tier requirements: OKF Folder Criteria v1.1.0
 
-This is the complete, exact rubric `jidoseal` (engine 0.2.0) and `jidoseal-mcp` (0.3.0) apply. It
+This is the complete, exact rubric `jidoseal` (engine 0.3.0) and `jidoseal-mcp` (0.4.0) apply. It
 describes what the free local scan checks; it does not describe any private service. Everything
 here is reproducible: pick a folder, scan it, and compare against the table.
 
@@ -17,21 +17,36 @@ with ISO 9001 or with ISO 30401. Gold checks that provenance and AI-involvement 
 are well-formed and agree with each other. It does not check that the fields are true. It is not
 ISO/IEC 42001 certification, an AI Act conformity assessment, or legal advice.
 
+## OKF versions
+
+The scan checks the folder against each OKF version's own conformance rules, v0.2 and v0.3, and
+says which it meets and what to correct for the rest. A qualifying file is one with OKF
+frontmatter that parses and a non-empty `type`. A certificate needs at least one version met and
+25 or more qualifying files.
+
+- **v0.2:** every file has frontmatter that parses, with a non-empty `type`; `index.md` and
+  `log.md` follow the v0.2 format.
+- **v0.3:** a Markdown file with no frontmatter, or none with a `type`, is not a concept file and
+  breaks nothing, but a frontmatter block that is there has to parse; `index.md` and `log.md`
+  follow the v0.3 format, and `log.md` has no frontmatter.
+
+The tiers below grade the qualifying files only.
+
 ## The ladder
 
-| Tier | Every file needs | Certificate |
+| Tier | Every qualifying file needs | Certificate |
 |---|---|---|
-| OKF Certified | A frontmatter block with `type`: the three OKF v0.2 §11 conformance rules | Free |
+| OKF Certified | A frontmatter block with `type`, in a folder that meets OKF v0.2 or v0.3 | Free |
 | Bronze | OKF Certified + a title, description, date and owner | $349 (renewal $200) |
 | Silver | Bronze + a status, a review policy and the dates of its last and next review | $599 (renewal $300) |
 | Gold | Silver + AI-provenance fields: sources, AI involvement and licence | $999 (renewal $450) |
 
 `tier(file)` is the highest tier whose fields the file has, and each tier needs everything below
-it. `tier(corpus)` is the lowest tier of any file in it, and is `none` if the third OKF §11 rule
-fails or the folder has no in-scope file.
+it. `tier(corpus)` is the lowest tier of any qualifying file in it, and is `none` if the folder
+passes no OKF version's rules or has no qualifying file.
 
 The scan and the fixes are free. The OKF Certified certificate is free for a folder with 25 or
-more files (one per email address, per folder and per company domain). Agency 5-pack: five
+more qualifying files (one per email address, per folder and per company domain). Agency 5-pack: five
 Bronze certificates, $1,299, use them within 12 months. Certified OKF tool: includes one
 50%-off Bronze code. Refer a peer: they get 20% off a Bronze certificate.
 

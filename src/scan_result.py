@@ -6,9 +6,10 @@ from the public Self-Check at `/app/run` for the same corpus — same tier, same
 list, same coverage — or the tool is quietly a different product from the website. This module
 is that translation layer, and ONLY that: it runs the existing engine and re-labels its output.
 
-CRITERIA: the scan runs under OKF Folder Criteria v1.0.0 (engine 0.2.0), the live ladder: OKF
-Certified (free), Bronze, Silver, Gold. `run_scan` is called with criteria "1.0.0" explicitly,
-because the library default is still "0.9.2" (the pre-0.2.0 output).
+CRITERIA: the scan runs under the engine's current OKF Folder Criteria, the live ladder: OKF
+Certified (free), Bronze, Silver, Gold. `run_scan` is asked for "1.0.0" explicitly, because the
+library default is still "0.9.2" (the pre-0.2.0 output); an engine that applies the per-version
+rules (v1.1.0) maps that to v1.1.0 and says so in the result's `criteria_version`.
 
 WHAT IT RUNS (nothing new)
 --------------------------
@@ -27,7 +28,7 @@ of the three drifts, that test fails.
 
 Two envelope fields — `score` and `merkleRoot` — exist on the TypeScript side only (they feed
 the certification submission), so they are
-taken from the engine's own v1.0.0 folder result (`score`) and primitives (
+taken from the engine's own folder result (`score`) and primitives (
 `attestation.manifest_root`), never re-derived. A host that can see the tier must also be able
 to start the purchase, and the purchase body carries exactly those two fields.
 
@@ -69,10 +70,10 @@ import attestation  # noqa: E402  — merkle root over the manifest's own per-fi
 import local_runner  # noqa: E402  — the packaged CLI's run_scan()
 import okf_manifest  # noqa: E402  — build_manifest/pct: THE certified scoring logic
 
-# OKF Folder Criteria v1.0.0 (engine 0.2.0). Ordered lowest to highest; "none" is below OKF Certified.
+# The OKF Folder Criteria ladder. Ordered lowest to highest; "none" is below OKF Certified.
 TIERS = ("okf-certified", "bronze", "silver", "gold")
 TIER_ORDER = {"none": 0, "okf-certified": 1, "bronze": 2, "silver": 3, "gold": 4}
-CRITERIA_VERSION = "1.0.0"
+PAID_TIERS = ("bronze", "silver", "gold")
 
 OKF_SPEC_VERSION = "0.2"
 # What this server tells a user about a scan's network use: stated as JidoSeal's own claim,
@@ -85,8 +86,11 @@ SCAN_EGRESS_CLAIM = (
     "not an independent audit; the jidoseal-mcp README and tests show how to check it."
 )
 # This surface's identity label, in the same form as the other two implementations' own
-# (`okf-manifest/okf-criteria-1.0.0` and `tier1-scoring-ts/okf-criteria-1.0.0`).
-ENGINE_VERSION = "jidoseal-mcp/okf-criteria-1.0.0"
+# (`okf-manifest/okf-criteria-1.0.0` and `tier1-scoring-ts/okf-criteria-1.0.0`). The criteria
+# version is the one the scan itself reports.
+def engine_version(criteria_version: str) -> str:
+    return f"jidoseal-mcp/okf-criteria-{criteria_version}"
+
 
 # The tier text /app/run shows the visitor (approved site wording, 2026-11-21).
 RUBRIC = {
@@ -133,6 +137,16 @@ def build_scan_result(root: str, include_machine: bool = False) -> Dict[str, Any
     coverage = dict(corpus_v1["coverage"])
     okf11 = manifest["corpus"]["okf11"]
     grades = [e["grade"] for e in entries.values()]
+    files_below = {t: sum(1 for g in grades if TIER_ORDER[g] < TIER_ORDER[t]) for t in TIERS}
+    # The per-version report, when the engine writes one (criteria v1.1.0): which OKF versions the
+    # folder meets, what to correct, and how many files qualify. The paid tiers then count the
+    # qualifying files alone, as the website's own check does.
+    versions = corpus_v1.get("okf_versions")
+    per_version: Dict[str, Any] = {}
+    if versions is not None:
+        per_version = {"qualifyingFileCount": versions["qualifying"], "okf_versions": versions}
+        for t in PAID_TIERS:
+            files_below[t] = len(versions["tiers"].get(t, {}).get("files", []))
     files: List[Dict[str, Any]] = [
         {
             "name": rel,
@@ -153,7 +167,7 @@ def build_scan_result(root: str, include_machine: bool = False) -> Dict[str, Any
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "status": "done",
         "okf_spec_version": OKF_SPEC_VERSION,
-        "engine_version": ENGINE_VERSION,
+        "engine_version": engine_version(corpus_v1["criteria_version"]),
         "rubric": dict(RUBRIC),
         "corpus": {"file_count": len(entries), "tier": tier, "coverage": coverage,
                    "criteria_version": corpus_v1["criteria_version"],
@@ -167,11 +181,11 @@ def build_scan_result(root: str, include_machine: bool = False) -> Dict[str, Any
         "skipped": [],
         "certified_eligible": tier != "none",
         "score": corpus_v1["score"],
-        # "3/3" when every file passes the three OKF v0.2 section 11 rules: the free OKF
-        # Certified request needs exactly that string.
+        # "3/3" when every file passes the three OKF v0.2 section 11 rules.
         "okf11Result": f"{okf11['rules_passed']}/3",
         # Files below each tier: the folder-grade counts /api/checkout requires (since 0.3.1).
-        "filesBelow": {t: sum(1 for g in grades if TIER_ORDER[g] < TIER_ORDER[t]) for t in TIERS},
+        "filesBelow": files_below,
+        **per_version,
         "merkleRoot": attestation.manifest_root(manifest),
         # Not part of AuditResult — MCP-only provenance so a host can show the caller where the
         # scan's own records landed, and so `jidoseal_start_checkout` can prove the numbers it

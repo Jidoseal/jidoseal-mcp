@@ -25,6 +25,10 @@ EXAMPLES = os.path.join(REPO, "examples", "tiers")
 sys.path.insert(0, SRC)
 
 import jidoseal_mcp  # noqa: E402
+import okf_manifest  # noqa: E402
+
+# Does the installed engine report OKF versions (criteria v1.1.0)? The suite holds either way.
+VERSIONS_ON = bool(getattr(okf_manifest, "OKF_VERSIONS_ON", False))
 
 
 class Recorder:
@@ -92,16 +96,18 @@ def world(tmp_path):
 
 @pytest.fixture
 def gold_root(tmp_path):
-    """A folder that is at Gold, so the checkout tool has something to certify."""
+    """A folder that is at Gold, with 26 files, so it clears the 25-file floor and the
+    checkout tool has something to certify."""
     root = tmp_path / "private-notes-folder"
     root.mkdir()
     shutil.copy(os.path.join(EXAMPLES, "gold", "leave-policy.md"), str(root / "leave-policy.md"))
-    (root / "handbook.md").write_text(
-        "---\ntype: guide\ntitle: Handbook\ndescription: How we work.\n"
-        "timestamp: 2026-09-01\nowner: dept:people-ops\nstatus: stable\n"
-        "review_policy: yearly\nreviewed_at: 2026-09-01\nnext_review_at: 2027-09-01\n"
-        "ai_involvement: none\nsources: []\nlicense: proprietary\n---\n"
-        "# Handbook\n", encoding="utf-8")
+    for name in ["handbook"] + [f"page-{i:02d}" for i in range(24)]:
+        (root / f"{name}.md").write_text(
+            "---\ntype: guide\ntitle: Handbook\ndescription: How we work.\n"
+            "timestamp: 2026-09-01\nowner: dept:people-ops\nstatus: stable\n"
+            "review_policy: yearly\nreviewed_at: 2026-09-01\nnext_review_at: 2027-09-01\n"
+            "ai_involvement: none\nsources: []\nlicense: proprietary\n---\n"
+            "# Handbook\n", encoding="utf-8")
     return root
 
 

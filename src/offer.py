@@ -15,7 +15,7 @@ import graph on every other path, held by a static import check.
 
 PRICING IS QUOTED, NOT INVENTED
 -------------------------------
-Every number below is the site's own published price list (OKF Folder Criteria v1.0.0 ladder),
+Every number below is the site's own published price list (the OKF Folder Criteria ladder),
 reproduced so a host tool can never quote a price the customer would not actually be charged:
     OKF Certified  free (the free certificate; see `free_certificate_body` in checkout_client)
     Bronze  $349  (renewal $200)
@@ -28,12 +28,13 @@ price. The scan and the fixes are free; a paid certificate is the only thing tha
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from engine_path import ensure_engine_on_path
 
 ensure_engine_on_path()
 
+import okf_manifest  # noqa: E402  — the plain words for a per-version report
 import scan_result  # noqa: E402  — SCAN_EGRESS_CLAIM: the one qualified sentence about a scan
 
 # The public site. Overridable so a test (or a self-hosted instance) can point the checkout
@@ -119,7 +120,7 @@ CERTIFICATION_INCLUDES = [
 # The complete list of what a purchase sends to jidoseal.com — aggregate facts and the contact
 # details the customer types, and nothing else. Stated field by field because "no network use"
 # is a claim about the FREE path, and the paid path deserves the same precision rather than a
-# reassuring summary. (test_checkout_confirmation derives the twelve keys from these strings'
+# reassuring summary. (test_checkout_confirmation derives the keys from these strings'
 # first words, so keep each key first.)
 PURCHASE_EGRESS_FIELDS = [
     "company (typed by the customer)",
@@ -132,7 +133,7 @@ PURCHASE_EGRESS_FIELDS = [
     "filesBelowSilver — a count of files below Silver",
     "filesBelowGold — a count of files below Gold",
     "fileCount — how many files the scan read",
-    "criteriaVersion — the rules the scan ran under, such as 1.0.0",
+    "criteriaVersion — the rules the scan ran under, such as 1.1.0",
     "auditId — the local scan's own random id",
 ]
 
@@ -146,10 +147,25 @@ FREE_EGRESS_FIELDS = [
     "submitterEmail (typed by the customer)",
     "score — a single integer 0-100",
     "merkleRoot — one sha256 hex digest over the corpus's per-file hashes",
-    "okf11Result — the text 3/3: all three OKF v0.2 section 11 rules pass",
+    "okf11Result — how many of the three OKF v0.2 section 11 rules pass, as text such as 3/3",
     "fileCount — how many files were scanned (25 or more)",
     "configSha256 — one digest of the folder's own .jidoseal/config.yaml, or the text absent:no-config-file",
 ]
+
+# Sent as well, by both requests, when the scan reports OKF versions (criteria v1.1.0).
+EGRESS_VERSION_FIELDS = [
+    "okfVersions — each OKF version checked, and whether the folder meets it",
+    "qualifyingFileCount — how many files count toward the certificate",
+]
+
+
+def egress_fields(fields: List[str], per_version: Optional[bool] = None) -> List[str]:
+    """`fields` plus the version fields when they would be sent too. `per_version` says whether a
+    scan carries the report; None asks the engine, for a refusal made before any scan."""
+    if per_version is None:
+        per_version = bool(getattr(okf_manifest, "OKF_VERSIONS_ON", False))
+    return list(fields) + (EGRESS_VERSION_FIELDS if per_version else [])
+
 
 FREE_MIN_FILES = 25
 
@@ -162,10 +178,10 @@ FREE_NEXT_STEPS = (
 
 # Where those fields go next. jidoseal.com's /api/checkout copies them into the Stripe Checkout
 # session it creates (web/app/api/checkout/route.ts): the email as the session's customer_email,
-# all twelve as session metadata. That happens when the session is created, before any payment.
+# all of them as session metadata. That happens when the session is created, before any payment.
 PURCHASE_STRIPE_HOP = (
     "jidoseal.com copies these fields into the Stripe Checkout session it creates for the "
-    "purchase: the email as the session's customer email, and all twelve as session metadata. "
+    "purchase: the email as the session's customer email, and all of them as session metadata. "
     "That happens when the session is created, before any payment. No card data passes "
     "through this server; Stripe hosts the payment page."
 )
@@ -213,9 +229,25 @@ def gap_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def not_eligible_note(result: Dict[str, Any]) -> Optional[str]:
+    """Why this folder can't be certified yet, from its per-version report. None when it can, or
+    when the scan has no such report."""
+    report = result.get("okf_versions")
+    if report is None or report["certificate_eligible"]:
+        return None
+    words = okf_manifest.okf_versions_words(report)
+    return (f"This corpus does not qualify for a certificate yet. {words['headline']} "
+            f"{words['next_line']}")
+
+
 def free_eligible(result: Dict[str, Any]) -> bool:
     """Can this folder ask for the free OKF Certified certificate? The same gate
-    /api/certify-free applies: all three OKF section 11 rules pass, and 25 or more files."""
+    /api/certify-free applies: the folder meets at least one OKF version with 25 or more
+    qualifying files; or, for a scan with no per-version report, all three OKF v0.2 section 11
+    rules pass and there are 25 or more files."""
+    report = result.get("okf_versions")
+    if report is not None:
+        return report["certificate_eligible"] and result["corpus"]["tier"] != "none"
     return (result["okf11Result"] == "3/3"
             and result["corpus"]["tier"] != "none"
             and result["corpus"]["file_count"] >= FREE_MIN_FILES)
@@ -227,6 +259,8 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
     """
     tier = result["corpus"]["tier"]
     paid = tier in PAID_TIERS
+    not_yet = not_eligible_note(result)
+    per_version = "okf_versions" in result
     site = site_url()
 
     offer: Dict[str, Any] = {
@@ -245,7 +279,7 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
             # certified, not a detail that surfaces only on the artifact afterwards.
             "config_hash": result["scan"]["config_hash"],
         },
-        "certified_eligible": result["certified_eligible"],
+        "certified_eligible": result["certified_eligible"] and not_yet is None,
         "gaps_remaining": gap_summary(result),
         "self_check": {
             "price": SELF_CHECK_PRICE,
@@ -267,7 +301,7 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
             "checkout_api": f"{site}/api/checkout",
             "tool": "jidoseal_start_checkout",
             "requires_from_customer": ["company", "submitter_name", "submitter_email"],
-            "what_leaves_this_machine": list(PURCHASE_EGRESS_FIELDS),
+            "what_leaves_this_machine": egress_fields(PURCHASE_EGRESS_FIELDS, per_version),
             "passed_on_to_stripe": PURCHASE_STRIPE_HOP,
             "what_does_not": PURCHASE_EGRESS_NOT_SENT,
         },
@@ -278,13 +312,19 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
             "tool": "jidoseal_request_free_certificate",
             "free_certify_api": f"{site}/api/certify-free",
             "requires_from_customer": ["company", "submitter_name", "submitter_email"],
-            "what_leaves_this_machine": list(FREE_EGRESS_FIELDS),
+            "what_leaves_this_machine": egress_fields(FREE_EGRESS_FIELDS, per_version),
             "what_does_not": PURCHASE_EGRESS_NOT_SENT,
             "next_steps": FREE_NEXT_STEPS,
         },
     }
 
-    if paid:
+    if not_yet:
+        offer["price"] = None
+        offer["next_step"] = (
+            f"{not_yet} Fixing is free, on this machine: change the files, re-run jidoseal_scan, "
+            "and the certification offer appears."
+        )
+    elif paid:
         offer["price"] = price_for(tier)
         offer["next_step"] = (
             f"This corpus qualifies for {PRICING[tier]['tier']} certification at "
@@ -296,8 +336,10 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
     elif tier == "okf-certified":
         offer["price"] = price_for(tier)
         offer["next_step"] = (
-            "This corpus is OKF Certified: every file passes the three OKF v0.2 §11 "
-            "conformance rules. The OKF Certified certificate is free. "
+            "This corpus is OKF Certified: "
+            + (result["okf_versions"]["headline"] if per_version else
+               "every file passes the three OKF v0.2 §11 conformance rules.")
+            + " The OKF Certified certificate is free. "
             + ("To request it, call jidoseal_request_free_certificate with the customer's "
                "company, name and email. " + FREE_NEXT_STEPS
                if offer["free_certificate"]["eligible"] else
