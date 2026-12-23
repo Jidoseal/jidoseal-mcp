@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-22
 - Engine `jidoseal==0.3.0`, OKF Folder Criteria v1.1.0: the scan says which OKF versions a folder meets (v0.2, v0.3), with suggestions for the rest (`okf_versions`), and how many files qualify (`qualifyingFileCount`). The paid tiers' `filesBelow` counts cover the qualifying files only.
 - A folder that meets no version, or has fewer than 25 qualifying files, gets no price, and neither request tool sends anything for it. The free certificate goes by the versions met, so a folder that meets v0.3 only can ask for it.
 - Both requests also send `okfVersions` (each version, met or not) and `qualifyingFileCount`. No file name or suggestion is sent.
