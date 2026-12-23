@@ -3,9 +3,9 @@
 
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/jidoseal/jidoseal-mcp)
 
-**Check a folder of markdown notes against Open Knowledge Format (OKF) v0.2 — from inside Claude Code, Claude Desktop, Cursor, GitHub Copilot, OpenAI Codex, Gemini CLI, Zed, Cline, Continue, JetBrains AI Assistant or a local model, on your own machine.**
+**Check a folder of markdown notes against Open Knowledge Format (OKF) v0.2 and v0.3 — from inside Claude Code, Claude Desktop, Cursor, GitHub Copilot, OpenAI Codex, Gemini CLI, Zed, Cline, Continue, JetBrains AI Assistant or a local model, on your own machine.**
 
-Pick a folder, scan it. `jidoseal-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server that reads the YAML frontmatter of every `*.md` file under a folder, reports which **tier** the knowledge base reaches (OKF Certified / Bronze / Silver / Gold), and lists — per file — the exact frontmatter fields missing for the next tier. The scan sends nothing over the network: no file, no file name, no file content. That is JidoSeal's own claim about its engine; [below](#what-leaves-your-machine) is how to check it.
+Pick a folder, scan it. `jidoseal-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server that reads the YAML frontmatter of every `*.md` file under a folder, says which OKF versions the folder meets, reports which **tier** the knowledge base reaches (OKF Certified / Bronze / Silver / Gold), and lists — per file — the exact frontmatter fields missing for the next tier. The scan sends nothing over the network: no file, no file name, no file content. That is JidoSeal's own claim about its engine; [below](#what-leaves-your-machine) is how to check it.
 
 ```bash
 pip install jidoseal-mcp
@@ -31,11 +31,11 @@ claude
 
 (`claude mcp add` registers the server for the folder you run it in, so run it there, or add `-s user`.) Then ask: *"Scan this folder with JidoSeal. Which tier does it reach, and what does each file need for Bronze?"*
 
-The `jidoseal_scan` result it gets back, from a real run of `jidoseal-mcp` 0.3.0 (engine 0.2.0, OKF Folder Criteria v1.0.0) on that folder on 2026-11-21 (UTC), trimmed to the summary and the Bronze gaps:
+The `jidoseal_scan` result it gets back, from a real run of `jidoseal-mcp` 0.4.0 (engine 0.3.0, OKF Folder Criteria v1.1.0) on that folder on 2026-12-23 (UTC), trimmed to the summary and the Bronze gaps:
 
 ```jsonc
 {
-  "corpus": { "file_count": 3, "tier": "none", "criteria_version": "1.0.0",
+  "corpus": { "file_count": 3, "tier": "okf-certified", "criteria_version": "1.1.0",
               "coverage": { "okf-certified": 66.7, "bronze": 33.3, "silver": 33.3, "gold": 0.0 } },
   "files": [
     { "name": "expenses.md", "tier": "okf-certified", "present": [ "type", "title" ],
@@ -52,16 +52,20 @@ The `jidoseal_scan` result it gets back, from a real run of `jidoseal-mcp` 0.3.0
                                { "field": "owner",       "fix": "NEEDS-CLIENT" } ] } }  // silver gaps trimmed
   ],
   "skipped": [],
-  "certified_eligible": false,
-  "okf11Result": "1/3",
-  "score": 33
+  "certified_eligible": true,
+  "okf11Result": "1/3",          // OKF v0.2's three rules
+  "score": 33,
+  "qualifyingFileCount": 2,
+  "okf_versions": { "rules_pass": [ "0.3" ], "meets": [], "qualifying": 2, "not_graded": 1,
+                    "certificate_eligible": false, "headline": "Doesn't qualify yet.",
+                    "grade": "okf-certified" }  // suggestions and per-version detail trimmed
   // … plus audit id, rubric, file hashes, Merkle root and the paths of the two files written under .jidoseal/
 }
 ```
 
-The folder reaches no tier yet because `notes.md` has no frontmatter: a corpus's tier is that of its weakest file. Each list under `missing` names the gaps that block that tier, so `bronze` holds what a file still needs for Bronze. `AUTO` marks a value JidoSeal can propose; `NEEDS-CLIENT` marks one only you can answer (here, `owner`).
+The folder's tier is OKF Certified, that of its lowest graded file, `expenses.md`. `notes.md` has no frontmatter, so it is not graded: OKF v0.3 allows such a note, OKF v0.2 does not. It still counts in coverage and score. The folder passes v0.3's rules but does not *meet* v0.3 yet, because that takes 25 files with OKF frontmatter and a `type`, and it has 2. `okf_versions.certificate_eligible` is the field that says whether a folder qualifies for a certificate; `certified_eligible` only says that it reaches a tier. Each list under `missing` names the gaps that block that tier, so `bronze` holds what a file still needs for Bronze. `AUTO` marks a value JidoSeal can propose; `NEEDS-CLIENT` marks one only you can answer (here, `owner`).
 
-> **Independent.** Open Knowledge Format (OKF) v0.2 is an open specification in Google's GoogleCloudPlatform/open-knowledge-format repository, under the Apache-2.0 licence. JidoSeal checks a folder against the three conformance rules in OKF §11 and reports the result. Bronze and Silver add document fields. Gold adds AI-provenance fields. A JidoSeal certificate is not an ISO certification. JidoSeal is independent of Google and of ISO, and is not affiliated with, sponsored by, or endorsed by either.
+> **Independent.** Open Knowledge Format (OKF) is an open specification in Google's GoogleCloudPlatform/open-knowledge-format repository, under the Apache-2.0 licence. JidoSeal checks a folder against the conformance rules in §11 of OKF v0.2 and of OKF v0.3, each on its own, and reports the result. Bronze and Silver add document fields. Gold adds AI-provenance fields. A JidoSeal certificate is not an ISO certification. JidoSeal is independent of Google and of ISO, and is not affiliated with, sponsored by, or endorsed by either.
 
 ### Side effects and data, in brief
 
@@ -81,16 +85,16 @@ The scan is deterministic — presence of populated frontmatter fields, no model
 
 | Tier | A file must have (populated) |
 |---|---|
-| **OKF Certified** (free) | A frontmatter block with `type`: the folder meets OKF v0.2 or v0.3 |
+| **OKF Certified** (free) | A frontmatter block with `type`, in a folder that passes the rules of OKF v0.2 or v0.3 |
 | **Bronze** | OKF Certified + `title`, `description`, `timestamp`, `owner` |
 | **Silver** | Bronze + `status`, `review_policy`, `reviewed_at`, `next_review_at` |
 | **Gold** | Silver + AI-provenance fields: `sources`, `ai_involvement` and `license` (a human `verified` entry is needed only when `ai_involvement` is `assisted` or `generated`) |
 
 Bronze checks fields that help evidence identification of documented information, of the kind ISO 9001 clause 7.5 describes. Silver adds review and change fields. Neither shows conformity with ISO 9001 or with ISO 30401. Gold checks that provenance and AI-involvement fields exist, are well-formed and agree with each other. It does not check that the fields are true. It is not ISO/IEC 42001 certification, an AI Act conformity assessment, or legal advice.
 
-These are OKF Folder Criteria v1.1.0, which engine 0.3.0 grades against by default. The scan also says which OKF versions the folder meets, v0.2, v0.3 or both, each by that version's own conformance rules, and what to correct for the rest. A certificate needs at least one version met and 25 or more qualifying files (files with OKF frontmatter and a `type`). Under v0.3 a Markdown file with no frontmatter is not a concept file: it is not graded and does not lower the tier; under v0.2 it breaks rule 1. Criteria v1.0.0 (engine 0.2.0) checked v0.2 only. Criteria v0.9.2 named the tiers differently (its Silver is today's Bronze, and its Gold is today's Silver); certificates issued under v0.9.2 keep their name.
+These are [OKF Folder Criteria v1.1.0](https://github.com/Jidoseal/okf-folder-criteria/blob/v1.1.0/CRITERIA-1.1.0.md), which engine 0.3.0 grades against by default. The scan also says which OKF versions the folder meets, v0.2, v0.3 or both, and what to correct for the rest. A folder *meets* a version when it passes that version's own conformance rules and has 25 or more qualifying files (files with frontmatter that parses and a `type`). A certificate needs at least one version met; a tier needs only the rules, in a folder of any size. Under v0.3 a Markdown file with no frontmatter is not a concept file: it is not graded and does not lower the tier; under v0.2 it breaks rule 1. Criteria v1.0.0 (engine 0.2.0) checked v0.2 only. Criteria v0.9.2 named the tiers differently (its Silver is today's Bronze, and its Gold is today's Silver); certificates issued under v0.9.2 keep their name.
 
-A corpus's tier is the tier of its **weakest qualifying file**. Coverage is the share of files that reach each tier. The full field reference — accepted aliases, what counts as "populated", what is excluded — is in [docs/tiers.md](docs/tiers.md).
+A corpus's tier is the tier of its **weakest qualifying file**. Coverage is the share of all scanned files that reach each tier, and the score is built from it, so plain notes lower both, but never the tier. The full field reference — accepted aliases, what counts as "populated", what is excluded — is in [docs/tiers.md](docs/tiers.md).
 
 A minimal Gold-tier file:
 
@@ -128,11 +132,13 @@ Example `jidoseal_scan` result for [`examples/tiers/mixed`](examples/tiers/mixed
 
 ```jsonc
 {
-  "corpus": { "file_count": 3, "tier": "none", "criteria_version": "1.0.0",
+  "corpus": { "file_count": 3, "tier": "okf-certified", "criteria_version": "1.1.0",
               "coverage": { "okf-certified": 66.7, "bronze": 33.3, "silver": 33.3, "gold": 0.0 } },
   "score": 33,
   "okf11Result": "1/3",
-  "certified_eligible": false,
+  "certified_eligible": true,    // reaches a tier; see okf_versions for the certificate
+  "okf_versions": { "rules_pass": [ "0.3" ], "meets": [], "qualifying": 2, "not_graded": 1,
+                    "certificate_eligible": false },  // trimmed
   "files": [
     { "name": "expenses.md", "tier": "okf-certified",
       "missing": { "bronze": [ { "field": "description", "fix": "AUTO" },
@@ -298,7 +304,7 @@ You should see an `initialize` result naming `jidoseal`, then the six tools.
 
 ## Run it in CI
 
-The CLI writes `.jidoseal/manifest.json`; a few lines turn it into a gate. See [docs/ci.md](docs/ci.md) for a GitHub Actions workflow that fails the build when any file falls below Bronze.
+The CLI writes `.jidoseal/manifest.json`; a few lines turn it into a gate. See [docs/ci.md](docs/ci.md) for a GitHub Actions workflow that fails the build when the folder is below Bronze.
 
 ## What leaves your machine
 
@@ -333,7 +339,7 @@ The `jidoseal` command-line tool refuses such folders too, from engine 0.1.4 (0.
 
 ## Optional certification
 
-Scanning is free and unlimited, and so are the fixes. A folder where every file passes the three OKF v0.2 §11 rules, with 25 or more files, can get the OKF Certified certificate free. A dated certificate for a higher grade, bound to the Merkle root of your corpus, with a public verification page and a listing in the public registry, is a paid step on [jidoseal.com](https://jidoseal.com): Bronze $349 (renewal $200), Silver $599 ($300), Gold $999 ($450), one flat price per grade however many files. A person at JidoSeal signs it off from the grade, the score and that fingerprint only, never from your file contents.
+Scanning is free and unlimited, and so are the fixes. A folder that meets OKF v0.2 or v0.3, with at least 25 qualifying files, can get the OKF Certified certificate free. A dated certificate for a higher grade, bound to the Merkle root of your corpus, with a public verification page and a listing in the public registry, is a paid step on [jidoseal.com](https://jidoseal.com): Bronze $349 (renewal $200), Silver $599 ($300), Gold $999 ($450), one flat price per grade however many files. The certificate is issued automatically on payment. A person at JidoSeal reviews it afterwards, from the grade, the score and that fingerprint only, never from your file contents.
 
 - Agency 5-pack: five Bronze certificates, $1,299, use them within 12 months.
 - Certified OKF tool: includes one 50%-off Bronze code.

@@ -1,5 +1,5 @@
-# sha256 of the jidoseal engine release that jidoseal-mcp pins (pyproject.toml: jidoseal==0.2.0),
-# as published on PyPI (https://pypi.org/project/jidoseal/0.2.0/#files).
-# Check a download:  pip download jidoseal==0.2.0 --no-deps -d . && sha256sum -c ENGINE-SHA256SUMS --ignore-missing
-6c605bf66bde311f6aeafd2b59c2237882f7479c3a7e9570fefe6f2e3d449a7a  jidoseal-0.2.0-py3-none-any.whl
-289ee02aea98396e28820340e29c3f1a8d40f490c75917db5ad9fcfbfb06ee3e  jidoseal-0.2.0.tar.gz
+# sha256 of the jidoseal engine release that jidoseal-mcp pins (pyproject.toml: jidoseal==0.3.0),
+# as published on PyPI (https://pypi.org/project/jidoseal/0.3.0/#files).
+# Check a download:  pip download jidoseal==0.3.0 --no-deps -d . && sha256sum -c ENGINE-SHA256SUMS --ignore-missing
+eea0628c28184062e7cc29d6ac354a8653b43c9f78c2dfe465fd4a3eb16d02ed  jidoseal-0.3.0-py3-none-any.whl
+15ae78fa5b1add4c37010f448aaf5e74413dca25cc33591021cdb66272fc0e27  jidoseal-0.3.0.tar.gz

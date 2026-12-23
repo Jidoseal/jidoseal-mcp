@@ -19,8 +19,8 @@ It exposes the website's model, unchanged:
                                         would send. Also local: it computes an offer, it
                                         does not start one.
   3. `jidoseal_start_checkout`        — (Bronze/Silver/Gold) creates a real Stripe Checkout session on jidoseal.com
-                                        and returns its URL for the customer to open. THE ONLY
-                                        tool here that touches the network, and it still takes
+                                        and returns its URL for the customer to open. One of
+                                        the two tools here that touch the network, and it takes
                                         no payment: Stripe does that, on jidoseal.com, only
                                         when the customer completes the checkout themselves.
      `jidoseal_request_free_certificate` — asks jidoseal.com for the FREE OKF Certified
@@ -115,13 +115,13 @@ TOOLS: List[Dict[str, Any]] = [
             "Run JidoSeal's free Self-Check over a folder of Markdown documents on THIS "
             "machine and return its JidoSeal tier under the OKF Folder Criteria — OKF Certified, "
             "Bronze, Silver or Gold, tiers defined by JidoSeal — "
-            "plus, for every file, which fields are missing for the next tier, and the "
-            "corpus's coverage against each tier. Same rubric, and the same tier, coverage and "
-            "per-file gap list as the Self-Check at jidoseal.com/app/run for the same folder. "
-            "OKF Certified (free): every file passes the three OKF v0.2 §11 conformance rules. "
-            "Bronze: adds a title, description, date and owner on every file. "
+            "plus, for every OKF file (one with frontmatter that parses and a `type`), which fields are missing for the next tier, and the "
+            "corpus's coverage against each tier. Same rubric as the Self-Check at "
+            "jidoseal.com/app/run; the known differences are in section 8 of the criteria. "
+            "OKF Certified (free): the folder meets OKF v0.2, v0.3 or both, with at least 25 OKF files. "
+            "Bronze: adds a title, description, date and owner on every OKF file. "
             "Silver: adds a status, a review policy and the dates of its last and next review on "
-            "every file. "
+            "every OKF file. "
             "Gold: adds AI-provenance fields: sources, AI involvement and licence. "
             "Bronze and Silver fields help evidence documented-information practice described in "
             "ISO 9001 clause 7.5 and do not show conformity with ISO 9001 or ISO 30401. "
@@ -205,7 +205,7 @@ TOOLS: List[Dict[str, Any]] = [
             "`confirm: true` it sends nothing and returns an error. It does NOT take a "
             "payment — this server never sees a card, Stripe hosts the checkout, and nothing "
             "is charged or issued unless the customer completes it themselves. "
-            "This is the one JidoSeal tool that contacts the network, and it sends only: "
+            "This tool contacts the network, and it sends only: "
             "company, name and email as typed by the customer, the tier, a 0-100 score, the "
             "corpus's Merkle root, three counts of files below each tier, the number of files, the "
             "criteria version, the local scan's id and, when the scan reports them, each OKF "
@@ -245,8 +245,8 @@ TOOLS: List[Dict[str, Any]] = [
         "title": "Request the free OKF Certified certificate (emails a confirmation link)",
         "description": (
             "Ask jidoseal.com for the FREE OKF Certified certificate for this corpus. The folder "
-            "must meet the OKF conformance rules jidoseal_scan checks, with 25 or more files that "
-            "have OKF frontmatter. Call it only with the customer's explicit go-ahead, and set `confirm` to "
+            "must meet OKF v0.2 or v0.3, which includes 25 or more files that have OKF "
+            "frontmatter and a `type`. Call it only with the customer's explicit go-ahead, and set `confirm` to "
             "true only then: without `confirm: true` it sends nothing and returns an error. "
             "jidoseal.com answers by emailing the customer a confirmation link (it expires in "
             "72 hours); the certificate is issued when they open it. Nothing is charged. "

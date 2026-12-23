@@ -28,8 +28,12 @@ FORBIDDEN_CALLS = {"__import__", "exec", "eval", "import_module", "system", "pop
 # Two known, bounded exceptions, each pinned by its own test below rather than waved through:
 #  * okf_manifest._git_date runs `git log` (local, no network) to date a file. It is called only
 #    from apply_silver — the CLI's `--apply silver` write path — which this server never calls.
-#  * PyYAML's constructor calls __import__ for its UNSAFE loaders. The engine uses safe_load only.
+#  * PyYAML's constructor calls __import__ for its UNSAFE loaders. The engine loads only with
+#    a SafeLoader subclass.
 ALLOWED = {("okf_manifest.py", "import", "subprocess"), ("constructor.py", "call", "__import__")}
+
+# What else the engine may name from PyYAML: nothing here can load with an unsafe loader.
+SAFE_YAML_NAMES = {"SafeLoader", "ScalarNode", "YAMLError"}
 
 SCAN_PATH_SRC = ["jidoseal_mcp", "scan_result", "offer", "engine_path", "okf_trust"]
 ENGINE_MODULES = {"jidoseal", "local_runner", "okf_manifest", "okf_remediate", "scan_config",
@@ -113,17 +117,42 @@ def test_engine_subprocess_is_only_git_log_on_the_apply_path():
                         if c.startswith("apply_")}, name
 
 
-def test_engine_parses_yaml_with_safe_load_only():
-    used = set()
+def test_engine_parses_yaml_with_a_safe_loader_only():
+    """Every YAML read in the engine is `yaml.safe_load`, or `yaml.load` with a loader class that
+    subclasses `yaml.SafeLoader` directly. PyYAML's other loaders can build Python objects."""
+    loads = 0
     for path in _engine_files():
-        for node in ast.walk(_parse(path)):
+        tree = _parse(path)
+        # Only `import yaml`: no alias and no `from yaml import ...` that would hide a loader.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert not any(a.name.split(".")[0] == "yaml" and (a.name != "yaml" or a.asname)
+                               for a in node.names), path
+            if isinstance(node, ast.ImportFrom):
+                assert (node.module or "").split(".")[0] != "yaml", path
+        safe = {c.name for c in ast.walk(tree) if isinstance(c, ast.ClassDef)
+                and [ast.unparse(b) for b in c.bases] == ["yaml.SafeLoader"]}
+        # A safe loader's name is never bound to anything else.
+        assert not any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in safe
+                       for n in ast.walk(tree)), path
+        load_calls = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("yaml.load",
+                                                                        "yaml.safe_load"):
+                loads += 1
+                load_calls.add(id(node.func))
+                if ast.unparse(node.func) == "yaml.load":
+                    assert len(node.args) == 1 and [k.arg for k in node.keywords] == ["Loader"], path
+                    loader = ast.unparse(node.keywords[0].value)
+                    assert loader in safe | {"yaml.SafeLoader"}, (path, loader)
+        for node in ast.walk(tree):
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
                     and node.value.id == "yaml"):
-                used.add(node.attr)
-            if isinstance(node, ast.ImportFrom) and node.module == "yaml":
-                used.update(a.name for a in node.names)
-    assert "safe_load" in used
-    assert used <= {"safe_load", "YAMLError"}, sorted(used)
+                if node.attr in ("load", "safe_load"):
+                    assert id(node) in load_calls, "a YAML load passed around instead of called"
+                else:
+                    assert node.attr in SAFE_YAML_NAMES, (path, node.attr)
+    assert loads
 
 
 def test_server_imports_checkout_client_only_inside_the_two_network_handlers():

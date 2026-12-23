@@ -60,6 +60,17 @@ def test_unquoted_dates_stay_as_written():
     assert fm["generated"]["at"] == "2026-06-20T22:53:05Z"
 
 
+def test_a_tagged_value_that_does_not_fit_is_text_not_a_crash():
+    fm, problem, _ = okf_trust.parse_frontmatter(
+        "---\ntype: note\na: !!bool maybe\nb: !!timestamp soon\nc: !!int\n---\n")
+    assert problem is None and (fm["a"], fm["b"], fm["c"]) == ("maybe", "soon", "")
+
+
+def test_a_block_nested_too_deeply_is_reported_not_raised():
+    fm, problem, _ = okf_trust.parse_frontmatter("---\ntype: n\nx: " + "[" * 3000 + "]" * 3000 + "\n---\n")
+    assert fm is None and problem
+
+
 @pytest.mark.parametrize("fits,answer", [
     ([], "no-timestamps"), (["both"], "both"), (["both", "2026-08-21"], "2026-08-21"),
     (["both", "2026-08-15"], "2026-08-15"), (["2026-08-15", "2026-08-21"], "mixed"),

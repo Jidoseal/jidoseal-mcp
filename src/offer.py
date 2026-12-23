@@ -113,7 +113,7 @@ CERTIFICATION_INCLUDES = [
     "A public verification page anyone can check",
     "A badge that links to it, and a listing in the public registry",
     "A printable certificate",
-    "Signed off by a person at JidoSeal, from the grade, score and fingerprint only",
+    "Reviewed by a person at JidoSeal after issue, from the grade, score and fingerprint only",
     "Valid for one year",
 ]
 
@@ -172,8 +172,8 @@ FREE_MIN_FILES = 25
 FREE_NEXT_STEPS = (
     "jidoseal.com emails a confirmation link to the address given; the link expires in 72 hours "
     "and the certificate is issued when the customer opens it. Nothing is charged. A free "
-    "certificate needs 25 or more files, and there is one per email address, per folder and "
-    "per company domain."
+    "certificate needs 25 or more files with OKF frontmatter and a `type`, and there is one per "
+    "email address, per folder and per company domain."
 )
 
 # Where those fields go next. jidoseal.com's /api/checkout copies them into the Stripe Checkout
@@ -345,7 +345,7 @@ def build_offer(result: Dict[str, Any], root: str) -> Dict[str, Any]:
                if offer["free_certificate"]["eligible"] else
                f"It needs {FREE_MIN_FILES} or more files, and this folder has "
                f"{result['corpus']['file_count']}. ")
-            + "Bronze ($349) adds a title, description, date and owner on every file; the "
+            + "Bronze ($349) adds a title, description, date and owner on every OKF file; the "
               "scan result lists the missing fields per file, and closing them is free."
         )
     else:

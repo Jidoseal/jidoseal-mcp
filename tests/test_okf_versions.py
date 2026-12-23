@@ -86,6 +86,11 @@ def test_the_free_body_still_needs_three_of_three_without_a_report():
     "---\ntype: [unclosed\n---\n", "---\n- a\n- list\n---\n", "---\ntype: note\nd: 2026-13-45\n---\n",
     "---   \ntype: note\n---  \n", " ---\ntype: note\n---\n", "----\ntype: note\n---\n",
     "---\ntype: note\ntitle: a --- b\n---\n", "---\n\ttype: note\n---\n",
+    # A tagged value that does not fit its tag is text; one YAML cannot read at all breaks the block.
+    "---\ntype: note\nx: !!bool maybe\n---\n", "---\ntype: note\nx: !!timestamp soon\n---\n",
+    "---\ntype: note\nx: !!int\n---\n", "---\ntype: note\nx: !!float\n---\n",
+    "---\ntype: note\nx: !!int x\n---\n", "---\ntype: note\nx: !!timestamp 2026-13-45\n---\n",
+    "---\ntype: note\nx: " + "[" * 3000 + "]" * 3000 + "\n---\n",
 ])
 def test_the_per_file_check_agrees_with_the_engine(text):
     """okf_trust judges one file on its own, without the engine; the engine must agree."""

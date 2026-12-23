@@ -94,9 +94,9 @@ def engine_version(criteria_version: str) -> str:
 
 # The tier text /app/run shows the visitor (approved site wording, 2026-11-21).
 RUBRIC = {
-    "okf-certified": "OKF Certified (free): every file passes the three OKF v0.2 §11 conformance rules.",
-    "bronze": "Bronze: adds a title, description, date and owner on every file.",
-    "silver": "Silver: adds a status, a review policy and the dates of its last and next review on every file.",
+    "okf-certified": "OKF Certified (free): the folder meets OKF v0.2, v0.3 or both, with at least 25 OKF files.",
+    "bronze": "Bronze: adds a title, description, date and owner on every OKF file.",
+    "silver": "Silver: adds a status, a review policy and the dates of its last and next review on every OKF file.",
     "gold": "Gold: adds AI-provenance fields: sources, AI involvement and licence.",
 }
 

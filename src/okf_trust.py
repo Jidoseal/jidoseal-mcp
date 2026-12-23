@@ -34,7 +34,8 @@ WHY A LOADER OF ITS OWN
 PyYAML follows YAML 1.1 and turns an unquoted `2026-08-15` into a `date` before anyone can look
 at it, so "was this written as a date or a datetime?" would be unanswerable. The loader below
 drops PyYAML's timestamp resolver — what pull 6 did to the reference agent — so every value
-stays the string the author wrote. It is otherwise `yaml.SafeLoader`.
+stays the string the author wrote. A tagged value whose text does not fit its tag
+(`!!bool maybe`) stays text too, as in the engine. It is otherwise `yaml.SafeLoader`.
 
 Reads nothing and writes nothing itself: callers hand it text. Stdlib plus PyYAML (already
 the engine's one dependency); no network-capable import (tests/test_import_graph.py).
@@ -64,6 +65,36 @@ _StringTimestampLoader.yaml_implicit_resolvers = {
     for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
 
+# What SafeLoader raises, instead of a YAMLError, for a tagged scalar it has no value for:
+# `!!bool maybe` (KeyError), `!!timestamp soon` (AttributeError), an empty `!!int` (IndexError).
+_NO_VALUE_ERRORS = (KeyError, AttributeError, IndexError)
+
+
+def _or_text(construct: Any, errors: tuple) -> Any:
+    def build(loader: Any, node: Any) -> Any:
+        try:
+            return construct(loader, node)
+        except errors:
+            return loader.construct_scalar(node)
+    return build
+
+
+for _tag, _construct, _errors in (
+        ("timestamp", yaml.SafeLoader.construct_yaml_timestamp,
+         _NO_VALUE_ERRORS + (ValueError, OverflowError)),
+        ("bool", yaml.SafeLoader.construct_yaml_bool, _NO_VALUE_ERRORS),
+        ("int", yaml.SafeLoader.construct_yaml_int, _NO_VALUE_ERRORS),
+        ("float", yaml.SafeLoader.construct_yaml_float, _NO_VALUE_ERRORS)):
+    _StringTimestampLoader.add_constructor("tag:yaml.org,2002:" + _tag, _or_text(_construct, _errors))
+
+
+def _load(block: str) -> Any:
+    """The one YAML load here. A block nested too deeply to read is malformed, as in the engine."""
+    try:
+        return yaml.load(block, Loader=_StringTimestampLoader)  # noqa: S506 — SafeLoader subclass
+    except RecursionError:
+        raise yaml.YAMLError("nested too deeply") from None
+
 _FENCE = re.compile(r"\A﻿?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.S | re.M)
 
 
@@ -75,7 +106,7 @@ def parse_frontmatter(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str
         return None, "no frontmatter block", text
     body = text[m.end():]
     try:
-        fm = yaml.load(m.group(1), Loader=_StringTimestampLoader)  # noqa: S506 — SafeLoader subclass
+        fm = _load(m.group(1))
     except (yaml.YAMLError, ValueError, TypeError, OverflowError) as e:
         # ValueError and friends: an explicit tag PyYAML cannot honour, e.g. `!!int notanumber`.
         first = (str(e).splitlines() or [type(e).__name__])[0]
@@ -282,7 +313,7 @@ def _block(text: str) -> Tuple[str, Any]:
         return "bad", None
     try:
         # The string-timestamp loader, so an impossible date (`2026-13-45`) is text, not a failure.
-        fm = yaml.load("\n".join(lines[1:end]), Loader=_StringTimestampLoader)  # noqa: S506
+        fm = _load("\n".join(lines[1:end]))
     except (yaml.YAMLError, ValueError, TypeError, OverflowError):
         return "bad", None
     if fm is None:
